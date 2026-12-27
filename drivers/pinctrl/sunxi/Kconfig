@@ -76,4 +76,16 @@ config PINCTRL_SUN50I_A64
 	bool
 	select PINCTRL_SUNXI
 
+config PINCTRL_SUN50IW9P1
+	def_bool ARCH_SUN50IW9P1
+	depends on ARCH_SUN50IW9P1
+	bool "Pinctrl sun50iw9p1 PIO controller"
+	select PINCTRL_SUNXI
+
+config PINCTRL_SUN50IW9P1_R
+	def_bool ARCH_SUN50IW9P1
+	depends on ARCH_SUN50IW9P1
+	bool "Pinctrl sun50iw9p1 R_PIO controller"
+	select PINCTRL_SUNXI
+
 endif
