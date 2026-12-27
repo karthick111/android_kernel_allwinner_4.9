@@ -886,6 +886,7 @@ s32 drv_disp_vsync_event(u32 sel)
 	}
 
 	now = ktime_get();
+	disp_vsync_notify(sel, now);
 	spin_lock_irqsave(&g_fbi.slock[sel], flags);
 	head = g_fbi.vsync_timestamp_head[sel];
 	tail = g_fbi.vsync_timestamp_tail[sel];

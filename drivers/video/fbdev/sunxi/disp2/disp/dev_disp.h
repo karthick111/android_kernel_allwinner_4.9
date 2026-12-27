@@ -269,6 +269,7 @@ s32 fb_draw_colorbar(char *base, u32 width, u32 height,
 s32 fb_draw_gray_pictures(char *base, u32 width, u32 height,
 			  struct fb_var_screeninfo *var);
 s32 drv_disp_vsync_event(u32 sel);
+void disp_vsync_notify(u32 display, ktime_t now);
 void DRV_disp_int_process(u32 sel);
 s32 Display_set_fb_timming(u32 sel);
 unsigned int disp_boot_para_parse(const char *name);
