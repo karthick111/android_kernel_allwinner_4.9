@@ -518,6 +518,36 @@ static int __init acx00_i2c_init(void)
 		ac200_used = value;
 
 	if (ac200_used) {
+#if defined(CONFIG_ARCH_SUN50IW9)
+		/*
+		 * i2c_add_driver() scans existing adapters synchronously.
+		 * Supply the AC200 reference clock before the address probe.
+		 * Preserve the BSP bypass configuration used by PWM5.
+		 */
+		if (sys_script_get_item(key_name, "tv_pwm_ch", &value, 1) == 1) {
+			pwm = pwm_request(value, NULL);
+			if (IS_ERR(pwm)) {
+				pr_warn("ac200: PWM%d request failed: %ld\n",
+					value, PTR_ERR(pwm));
+				pwm = NULL;
+			} else {
+				ret = pwm_config(pwm, 205, 410);
+				if (!ret)
+					ret = pwm_enable(pwm);
+				if (ret) {
+					pr_warn("ac200: PWM%d setup failed: %d\n",
+						value, ret);
+					pwm_free(pwm);
+					pwm = NULL;
+				} else {
+					/* Allow clock startup before the first scan. */
+					msleep(20);
+					pr_info("ac200: PWM%d enabled before I2C scan\n",
+						value);
+				}
+			}
+		}
+#endif
 		ret = sys_script_get_item(key_name, "tv_twi_used",
 				&value, 1);
 		if (ret == 1)
@@ -530,6 +560,8 @@ static int __init acx00_i2c_init(void)
 						  &value, 1);
 			normal_i2c[0] = (ret == 1) ? value : normal_i2c[0];
 			acx00_i2c_driver.detect = acx00_detect;
+			pr_info("ac200: scanning i2c-%u at 0x%02x\n",
+				twi_id, normal_i2c[0]);
 			ret = i2c_add_driver(&acx00_i2c_driver);
 			if (ret != 0)
 				pr_err(
@@ -554,23 +586,6 @@ static int __init acx00_i2c_init(void)
 		} else {
 			pr_err("[ac200] get ave_regulator_name failed!\n");
 		}
-#if defined(CONFIG_ARCH_SUN50IW9)
-		if (!pwm) {
-			ret = sys_script_get_item(key_name, "tv_pwm_ch", &value, 1);
-			if (ret == 1) {
-				pwm = pwm_request(value, NULL);
-				if (!IS_ERR_OR_NULL(pwm)) {
-					pwm_config(pwm, 205, 410);
-					pwm_enable(pwm);
-					pr_err("[ac200] pwm enable\n");
-				} else {
-					pr_err("[ac200] can't get pwm device\n");
-				}
-			} else {
-				pr_err("[ac200] Get tv_pwm_ch failed\n");
-			}
-		}
-#endif
 	}
 
 	return ret;
