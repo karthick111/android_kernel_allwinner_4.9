@@ -9,6 +9,8 @@
  */
 
 #include "dev_disp.h"
+#include <linux/poll.h>
+#include <linux/slab.h>
 #include <linux/pm_runtime.h>
 #if defined(CONFIG_DEVFREQ_DRAM_FREQ_WITH_SOFT_NOTIFY)
 #include <linux/sunxi_dramfreq.h>
@@ -56,6 +58,65 @@ struct disp_layer_config lyr_cfg[16];
 struct disp_layer_config2 lyr_cfg2[16];
 struct disp_layer_config2 lyr_cfg2_1[16];
 static spinlock_t sync_finish_lock;
+
+/* Cupid HWC uses EPOLLIN and a pointer in ioctl argument slot zero. */
+#define X9_GET_VSYNC 0x18
+struct x9_vsync {
+	u32 display;
+	u32 reserved;
+	u64 timestamp;
+};
+
+static DECLARE_WAIT_QUEUE_HEAD(x9_wait);
+static DEFINE_SPINLOCK(x9_lock);
+static struct x9_vsync x9_latest;
+
+static s32 x9_event(u32 display)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&x9_lock, flags);
+	x9_latest.display = display;
+	x9_latest.timestamp = ktime_to_ns(ktime_get());
+	spin_unlock_irqrestore(&x9_lock, flags);
+	wake_up_interruptible(&x9_wait);
+	return drv_disp_vsync_event(display);
+}
+
+static unsigned int x9_poll(struct file *file, poll_table *wait)
+{
+	u64 *seen = file->private_data;
+	unsigned long flags;
+	unsigned int mask = 0;
+
+	poll_wait(file, &x9_wait, wait);
+	spin_lock_irqsave(&x9_lock, flags);
+	if (*seen != x9_latest.timestamp)
+		mask = POLLIN | POLLRDNORM;
+	spin_unlock_irqrestore(&x9_lock, flags);
+	return mask;
+}
+
+static long x9_get_vsync(struct file *file, void __user *out)
+{
+	u64 *seen = file->private_data;
+	struct x9_vsync event;
+	unsigned long flags;
+
+	spin_lock_irqsave(&x9_lock, flags);
+	event = x9_latest;
+	spin_unlock_irqrestore(&x9_lock, flags);
+	if (!event.timestamp)
+		return -EAGAIN;
+	if (copy_to_user(out, &event, sizeof(event)))
+		return -EFAULT;
+	spin_lock_irqsave(&x9_lock, flags);
+	if (*seen < event.timestamp)
+		*seen = event.timestamp;
+	spin_unlock_irqrestore(&x9_lock, flags);
+	return 0;
+}
+
 unsigned int bright_csc = 50, contrast_csc = 50, satuation_csc = 50;
 
 #ifndef CONFIG_OF
@@ -2164,7 +2225,7 @@ static s32 disp_init(struct platform_device *pdev)
 	}
 
 	para->disp_int_process = disp_sync_finish_process;
-	para->vsync_event = drv_disp_vsync_event;
+	para->vsync_event = x9_event;
 	para->start_process = start_process;
 
 	value = disp_boot_para_parse("boot_disp");
@@ -2460,11 +2521,13 @@ int disp_mmap(struct file *file, struct vm_area_struct *vma)
 
 int disp_open(struct inode *inode, struct file *file)
 {
-	return 0;
+	file->private_data = kzalloc(sizeof(u64), GFP_KERNEL);
+	return file->private_data ? 0 : -ENOMEM;
 }
 
 int disp_release(struct inode *inode, struct file *file)
 {
+	kfree(file->private_data);
 	return 0;
 }
 
@@ -3194,6 +3257,10 @@ long disp_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		__wrn("copy_from_user fail\n");
 		return -EFAULT;
 	}
+
+	/* The first argument is a pointer, not a screen number. */
+	if (cmd == X9_GET_VSYNC)
+		return x9_get_vsync(file, (void __user *)karg[0]);
 
 	ubuffer[0] = *(unsigned long *)karg;
 	ubuffer[1] = (*(unsigned long *)(karg + 1));
@@ -4033,6 +4100,7 @@ static const struct file_operations disp_fops = {
 	.release        = disp_release,
 	.write          = disp_write,
 	.read           = disp_read,
+	.poll           = x9_poll,
 	.unlocked_ioctl = disp_ioctl,
 #ifdef CONFIG_COMPAT
 	.compat_ioctl   = disp_compat_ioctl,
