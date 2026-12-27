@@ -20,8 +20,13 @@ cp arch/arm64/boot/Image Module.symvers "$out/"
 cp .config "$out/kernel.config"
 make sunxi/sun50iw9p1-soc.dtb 2>&1 | tee "$out/dtb-build.log"
 cp arch/arm64/boot/dts/sunxi/sun50iw9p1-soc.dtb "$out/dtbs/"
-install_dir=$(mktemp -d "$out/modinstall.XXXXXXXX")
+install_dir=$(mktemp -d "${TMPDIR:-/tmp}/x9-modinstall.XXXXXXXX")
+trap 'rm -rf -- "$install_dir"' EXIT
 make INSTALL_MOD_PATH="$install_dir" modules_install 2>&1 | tee -a "$out/build.log"
+release="$install_dir/lib/modules/4.9.170"
+for link in build source; do
+    if [[ -L "$release/$link" ]]; then unlink "$release/$link"; fi
+done
 find "$install_dir/lib/modules" -type f -name '*.ko' -exec cp {} "$out/modules/" \;
 tar -C "$install_dir" -czf "$out/modules.tar.gz" lib/modules
 
