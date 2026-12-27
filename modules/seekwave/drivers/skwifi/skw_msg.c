@@ -1338,7 +1338,7 @@ static int skw_event_chan_switch(struct skw_core *skw, struct skw_iface *iface,
 	} else {
 		netif_carrier_on(iface->ndev);
 
-		cfg80211_ch_switch_notify(iface->ndev, &chan_def, 0, 1);
+		cfg80211_ch_switch_notify(iface->ndev, &chan_def);
 
 		if (is_skw_sta_mode(iface)) {
 			iface->sta.core.bss.channel = chan_def.chan;
