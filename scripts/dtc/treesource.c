@@ -122,7 +122,7 @@ static void write_propval_string(FILE *f, struct data val)
 			if (isprint((unsigned char)c))
 				fprintf(f, "%c", c);
 			else
-				fprintf(f, "\\x%02hhx", c);
+				fprintf(f, "\\x%02hhx", (unsigned char)c);
 		}
 	}
 	fprintf(f, "\"");

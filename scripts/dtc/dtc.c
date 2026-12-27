@@ -22,6 +22,7 @@
 
 #include "dtc.h"
 #include "srcpos.h"
+#include "updatetree.h"
 
 /*
  * Command line options
@@ -40,6 +41,7 @@ static int is_power_of_2(int x)
 {
 	return (x > 0) && ((x & (x - 1)) == 0);
 }
+
 
 static void fill_fullpaths(struct node *tree, const char *prefix)
 {
@@ -62,7 +64,7 @@ static void fill_fullpaths(struct node *tree, const char *prefix)
 #define FDT_VERSION(version)	_FDT_VERSION(version)
 #define _FDT_VERSION(version)	#version
 static const char usage_synopsis[] = "dtc [options] <input file>";
-static const char usage_short_opts[] = "qI:O:o:V:d:R:S:p:a:fb:i:H:sW:E:@Ahv";
+static const char usage_short_opts[] = "qI:O:o:V:d:R:S:p:a:fb:i:H:sW:E:F:@hv";
 static struct option const usage_long_opts[] = {
 	{"quiet",            no_argument, NULL, 'q'},
 	{"in-format",         a_argument, NULL, 'I'},
@@ -81,8 +83,9 @@ static struct option const usage_long_opts[] = {
 	{"phandle",           a_argument, NULL, 'H'},
 	{"warning",           a_argument, NULL, 'W'},
 	{"error",             a_argument, NULL, 'E'},
-	{"symbols",	     no_argument, NULL, '@'},
+	{"symbols",          no_argument, NULL, '@'},
 	{"auto-alias",       no_argument, NULL, 'A'},
+	{"fexname",           a_argument, NULL, 'F'},
 	{"help",             no_argument, NULL, 'h'},
 	{"version",          no_argument, NULL, 'v'},
 	{NULL,               no_argument, NULL, 0x0},
@@ -173,6 +176,7 @@ int main(int argc, char *argv[])
 	const char *outform = NULL;
 	const char *outname = "-";
 	const char *depname = NULL;
+	const char *fexname = NULL;
 	bool force = false, sort = false;
 	const char *arg;
 	int opt;
@@ -255,12 +259,16 @@ int main(int argc, char *argv[])
 		case 'E':
 			parse_checks_option(false, true, optarg);
 			break;
-
 		case '@':
 			generate_symbols = 1;
 			break;
+
 		case 'A':
 			auto_label_aliases = 1;
+			break;
+
+		case 'F':
+			fexname = optarg;
 			break;
 
 		case 'h':
@@ -321,9 +329,8 @@ int main(int argc, char *argv[])
 	process_checks(force, dti);
 
 	/* on a plugin, generate by default */
-	if (dti->dtsflags & DTSF_PLUGIN) {
+	if (dti->dtsflags & DTSF_PLUGIN)
 		generate_fixups = 1;
-	}
 
 	if (auto_label_aliases)
 		generate_label_tree(dti, "aliases", false);
@@ -346,6 +353,18 @@ int main(int argc, char *argv[])
 		if (! outf)
 			die("Couldn't open output file %s: %s\n",
 			    outname, strerror(errno));
+	}
+
+	/* add by huangshr.
+	 * here we parser script file and
+	 * insert mainkey info into bi struct.
+	 */
+	if (fexname) {
+		dt_update_source(fexname, outf, dti);
+		/* recheck bi struct */
+		fill_fullpaths(dti->dt, "");
+		dirty_checks();
+		process_checks(force, dti);
 	}
 
 	if (streq(outform, "dts")) {

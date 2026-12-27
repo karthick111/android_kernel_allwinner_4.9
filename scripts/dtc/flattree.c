@@ -184,7 +184,7 @@ static void asm_emit_data(void *e, struct data d)
 	}
 
 	while ((d.len - off) >= 1) {
-		fprintf(f, "\t.byte\t0x%hhx\n", d.val[off]);
+		fprintf(f, "\t.byte\t0x%hhx\n", (unsigned char)d.val[off]);
 		off += 1;
 	}
 
@@ -806,9 +806,8 @@ static struct node *unflatten_tree(struct inbuf *dtbuf,
 		}
 	} while (val != FDT_END_NODE);
 
-	if (node->name != flatname) {
+	if (node->name != flatname)
 		free(flatname);
-	}
 
 	return node;
 }
