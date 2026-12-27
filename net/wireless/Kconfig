@@ -182,6 +182,7 @@ config CFG80211_WEXT
 
 config CFG80211_WEXT_EXPORT
 	bool
+	default y if ARCH_SUN50IW9P1
 	depends on CFG80211
 	help
 	  Drivers should select this option if they require cfg80211's
