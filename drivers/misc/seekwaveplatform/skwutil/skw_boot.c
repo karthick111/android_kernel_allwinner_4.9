@@ -39,6 +39,7 @@
 #include <linux/workqueue.h>
 #include <linux/scatterlist.h>
 #include <linux/platform_device.h>
+#include <linux/atomic.h>
 #include "sv6160_addr_map.h"
 #include "skw_boot.h"
 #include "boot_config.h"
@@ -94,6 +95,13 @@ int skw_stop_wifi_service(void);
 int skw_stop_bt_service(void);
 /**************************sdio boot end********************************/
 struct seekwave_device *boot_data;
+static atomic_t skw_boot_ready = ATOMIC_INIT(0);
+
+int skw_boot_is_ready(void)
+{
+	return atomic_read(&skw_boot_ready);
+}
+EXPORT_SYMBOL_GPL(skw_boot_is_ready);
 /***************************************************************************
  *Description:
  *Seekwave tech LTD
@@ -581,6 +589,8 @@ static int seekwave_boot_probe(struct  platform_device *pdev)
 	ret = skw_first_boot(boot_data);
 	if (strncmp(dev->bus->name, "usb", 3))
 		skw_bind_boot_driver(io_bus);
+	if (!ret)
+		atomic_set(&skw_boot_ready, 1);
 	return ret;
 }
 /***************************************************************************
@@ -1099,16 +1109,65 @@ static struct platform_device seekwave_device = {
 	}
 };
 
+#ifndef MODULE
+static struct delayed_work skw_boot_init_work;
+static int skw_boot_init_retries;
+
+static bool skw_firmware_available(const char *name)
+{
+	struct file *fp;
+
+	fp = filp_open(name, O_RDONLY, 0);
+	if (IS_ERR(fp))
+		return false;
+
+	filp_close(fp, NULL);
+	return true;
+}
+
+static void skw_boot_init_workfn(struct work_struct *work)
+{
+	static const char * const fw[] = {
+		"/vendor/etc/firmware/SWT6621_DRAM_SDIO.bin",
+		"/vendor/etc/firmware/SWT6621_IRAM_SDIO.bin",
+	};
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(fw); i++) {
+		if (skw_firmware_available(fw[i]))
+			continue;
+		if (++skw_boot_init_retries > 240) {
+			skwboot_err("firmware %s unavailable, aborting deferred boot\n",
+				    fw[i]);
+			return;
+		}
+		schedule_delayed_work(&skw_boot_init_work, msecs_to_jiffies(250));
+		return;
+	}
+
+	skwboot_log("firmware available, starting sv6160 boot\n");
+	platform_device_register(&seekwave_device);
+	platform_driver_register(&seekwave_driver);
+}
+#endif
+
 //#endif
 int seekwave_boot_init(void)
 {
 	btboot_pdev = NULL;
 	skw_ucom_init();
+#ifndef MODULE
+	INIT_DELAYED_WORK(&skw_boot_init_work, skw_boot_init_workfn);
+	schedule_delayed_work(&skw_boot_init_work, msecs_to_jiffies(250));
+	skwboot_log("deferred sv6160 boot until vendor firmware is available\n");
+	return 0;
+#else
 //#ifndef CONFIG_OF
 	printk("NO DTS CONFIG BOOT INIT !!!\n");
 	platform_device_register(&seekwave_device);
 //#endif
 	return platform_driver_register(&seekwave_driver);
+#endif
 }
 
 void seekwave_boot_exit(void)

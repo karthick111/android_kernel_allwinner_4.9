@@ -18,7 +18,7 @@
 #ifndef __SKW_TX_H__
 #define __SKW_TX_H__
 
-#include "skw_platform_data.h"
+#include <linux/platform_data/skw_platform_data.h>
 
 /* used for tx descriptor */
 #define SKW_ETHER_FRAME            0

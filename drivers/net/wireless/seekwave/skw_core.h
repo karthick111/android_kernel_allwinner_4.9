@@ -31,7 +31,7 @@
 #include "skw_dentry.h"
 #include "skw_log.h"
 
-#include "skw_platform_data.h"
+#include <linux/platform_data/skw_platform_data.h>
 #include "skw_work.h"
 #include "skw_edma.h"
 #include "skw_iface.h"
@@ -505,6 +505,7 @@ struct skw_calib_param {
 
 int skw_start_wifi_service(void);
 int skw_stop_wifi_service(void);
+int skw_boot_is_ready(void);
 
 #define SKW_WIPHY_DENTRY(w) (((struct skw_core *)wiphy_priv(w))->dentry)
 #define SKW_WIPHY_PENTRY(w) (((struct skw_core *)wiphy_priv(w))->pentry)

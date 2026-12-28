@@ -18,7 +18,7 @@
 #ifndef __SKW_RX_H__
 #define __SKW_RX_H__
 
-#include "skw_platform_data.h"
+#include <linux/platform_data/skw_platform_data.h>
 #include "skw_iface.h"
 #include "skw_core.h"
 #include "skw_cfg80211.h"

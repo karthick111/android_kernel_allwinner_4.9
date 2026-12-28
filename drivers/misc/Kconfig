@@ -811,4 +811,5 @@ source "drivers/misc/cxl/Kconfig"
 source "drivers/misc/sunxi-rf/Kconfig"
 source "drivers/misc/sunxi-addr-mgt/Kconfig"
 source "drivers/misc/sunxi-bootevent/Kconfig"
+source "drivers/misc/seekwaveplatform/Kconfig"
 endmenu
