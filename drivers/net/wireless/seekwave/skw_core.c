@@ -27,6 +27,7 @@
 #include <net/tcp.h>
 #include <net/arp.h>
 #include <linux/platform_device.h>
+#include <linux/workqueue.h>
 #include <linux/if_tunnel.h>
 #include <linux/firmware.h>
 #include <generated/utsrelease.h>
@@ -2496,6 +2497,31 @@ static struct platform_driver skw_drv = {
 	},
 };
 
+#ifndef MODULE
+static struct delayed_work skw_driver_register_work;
+static int skw_driver_register_retries;
+
+static void skw_driver_register_workfn(struct work_struct *work)
+{
+	int ret;
+
+	if (!skw_boot_is_ready()) {
+		if (++skw_driver_register_retries > 240) {
+			skw_err("seekwave platform boot not ready, aborting driver registration\n");
+			return;
+		}
+		schedule_delayed_work(&skw_driver_register_work,
+				      msecs_to_jiffies(250));
+		return;
+	}
+
+	ret = platform_driver_register(&skw_drv);
+	if (ret)
+		skw_err("register %s failed, ret: %d\n",
+			skw_drv.driver.name, ret);
+}
+#endif
+
 static int __init skw_module_init(void)
 {
 	int ret = 0;
@@ -2510,6 +2536,7 @@ static int __init skw_module_init(void)
 
 	// skw_global_config_init(&g_skw_config);
 
+#ifdef MODULE
 	ret = platform_driver_register(&skw_drv);
 	if (ret) {
 		skw_err("register %s failed, ret: %d\n",
@@ -2520,6 +2547,10 @@ static int __init skw_module_init(void)
 		skw_log_level_deinit();
 		skw_dentry_deinit();
 	}
+#else
+	INIT_DELAYED_WORK(&skw_driver_register_work, skw_driver_register_workfn);
+	schedule_delayed_work(&skw_driver_register_work, msecs_to_jiffies(250));
+#endif
 
 	return ret;
 }

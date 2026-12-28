@@ -98,6 +98,12 @@ config SKW_CALIB_DPD
 	help
 	Say Y here to support DPD
 
+config SKW_CALIB_BUS_SENSITIVE
+	bool "Seekwave Calib file name bus sensitive"
+	default n
+	help
+	Say Y here to append bus id to calibration file name
+
 config SKW_CALIB_APPEND_BUS_ID
 	bool "Seekwave Calib file name append BUS ID"
 	default y
