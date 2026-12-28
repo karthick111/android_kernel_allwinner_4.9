@@ -148,6 +148,8 @@ struct geth_priv {
 
 	struct regulator *gmac_power[POWER_CHAN_NUM];
 	bool is_suspend;
+	bool ac300;
+	u16 ac300_config;
 	int phyrst;
 	u8  rst_active_low;
 	/* definition spinlock */
@@ -452,15 +454,77 @@ static void geth_adjust_link(struct net_device *ndev)
 	spin_unlock_irqrestore(&priv->lock, flags);
 }
 
+/* The AC300 control bank is 16 addresses above the link PHY. */
+#define AC300_CTL_ADDR		16
+#define AC300_SYS_CTRL		0x00
+#define AC300_BIAS		0x02
+#define AC300_IO		0x05
+#define AC300_CONFIG		0x06
+#define AC300_RMII		BIT(11)
+#define AC300_SHUTDOWN		BIT(0)
+
+static int geth_ac300_start(struct geth_priv *priv)
+{
+	void __iomem *base = priv->base;
+	int ctrl, bias, i;
+	u16 config = priv->ac300_config;
+
+	/* PWM5 already supplies the 24 MHz bypass clock from acx00-core. */
+	msleep(10);
+	sunxi_mdio_write(base, AC300_CTL_ADDR, AC300_SYS_CTRL, 1);
+	sunxi_mdio_write(base, AC300_CTL_ADDR, AC300_SYS_CTRL, 3);
+	/* Select 24 MHz and enable the eFuse, register and input clocks. */
+	sunxi_mdio_write(base, AC300_CTL_ADDR, AC300_SYS_CTRL, 0xb7);
+	ctrl = sunxi_mdio_read(base, AC300_CTL_ADDR, AC300_SYS_CTRL);
+	/* Bits 10:8 hold the inverted address. X9 uses link address zero. */
+	if (ctrl < 0 || ctrl == 0xffff || (ctrl & 0x700) != 0x700) {
+		dev_err(priv->dev, "AC300 control readback failed: %#x\n", ctrl);
+		return -ENODEV;
+	}
+
+	bias = sunxi_mdio_read(base, AC300_CTL_ADDR, AC300_BIAS);
+	if (bias < 0 || bias == 0xffff)
+		return -EIO;
+	/* Preserve the supply selection sampled at power-on. */
+	bias = (bias & ~BIT(15)) | ((ctrl & BIT(11)) << 4);
+	sunxi_mdio_write(base, AC300_CTL_ADDR, AC300_BIAS, bias);
+	/* Drive strength 2 for MDIO and MII, clock pad and MII enabled. */
+	sunxi_mdio_write(base, AC300_CTL_ADDR, AC300_IO, 0x8811);
+	msleep(10);
+	sunxi_mdio_write(base, AC300_CTL_ADDR, AC300_CONFIG,
+			 config | AC300_SHUTDOWN);
+	msleep(10);
+	sunxi_mdio_write(base, AC300_CTL_ADDR, AC300_CONFIG, config);
+
+	for (i = 0; i < 20; i++) {
+		msleep(10);
+		if (sunxi_mdio_read(base, 0, MII_PHYSID1) == 0x0044 &&
+		    (sunxi_mdio_read(base, 0, MII_PHYSID2) & 0xfff0) == 0x1400) {
+			dev_info(priv->dev, "AC300 RMII PHY ready at address 0\n");
+			return 0;
+		}
+	}
+	dev_err(priv->dev, "AC300 link PHY did not respond\n");
+	return -ETIMEDOUT;
+}
+
 static int geth_phy_init(struct net_device *ndev)
 {
-	int value;
+	int value, retries = 50;
 	struct mii_bus *new_bus;
 	struct geth_priv *priv = netdev_priv(ndev);
 	struct phy_device *phydev = ndev->phydev;
 
-	if (priv->is_suspend && phydev)
+	if (priv->is_suspend && phydev) {
+		if (priv->ac300) {
+			mutex_lock(&priv->mii->mdio_lock);
+			value = geth_ac300_start(priv);
+			mutex_unlock(&priv->mii->mdio_lock);
+			if (value)
+				return value;
+		}
 		goto resume;
+	}
 
 	/* Fixup the phy interface type */
 	if (priv->phy_ext == INT_PHY) {
@@ -492,6 +556,32 @@ static int geth_phy_init(struct net_device *ndev)
 	new_bus->parent = priv->dev;
 	new_bus->priv = ndev;
 
+#if defined(CONFIG_ARCH_SUN50IW9) && defined(CONFIG_SUNXI_EPHY)
+	if (!strcmp(new_bus->name, "gmac1") &&
+	    priv->phy_interface == PHY_INTERFACE_MODE_RMII) {
+		u32 sid;
+
+		/* SUN50IW9 OEM starts at SID offset 0x2c. */
+		value = sunxi_efuse_readn(EFUSE_OEM_NAME, &sid, sizeof(sid));
+		if (value) {
+			netdev_warn(ndev, "Cannot read EPHY selection: %d\n", value);
+		} else if (sid & BIT(8)) {
+			/* AC300 uses the factory trim directly, without AC200's +3. */
+			priv->ac300_config = AC300_RMII | ((sid & 0xf) << 12);
+			priv->ac300 = true;
+			/* 4.9 ignores the bus reset callback's return value. */
+			geth_mdio_reset(new_bus);
+			new_bus->reset = NULL;
+			new_bus->phy_mask = ~1U;
+			value = geth_ac300_start(priv);
+			if (value) {
+				mdiobus_free(new_bus);
+				return value;
+			}
+		}
+	}
+#endif
+
 	if (mdiobus_register(new_bus)) {
 		pr_err("%s: Cannot register as MDIO bus\n", new_bus->name);
 		goto reg_fail;
@@ -518,9 +608,18 @@ static int geth_phy_init(struct net_device *ndev)
 		goto err;
 	}
 
-	phy_write(phydev, MII_BMCR, BMCR_RESET);
-	while (BMCR_RESET & phy_read(phydev, MII_BMCR))
+	if (phy_write(phydev, MII_BMCR, BMCR_RESET) < 0)
+		goto err;
+	do {
 		msleep(30);
+		value = phy_read(phydev, MII_BMCR);
+		if (value < 0)
+			goto err;
+	} while ((value & BMCR_RESET) && --retries);
+	if (!retries) {
+		netdev_err(ndev, "PHY reset timed out\n");
+		goto err;
+	}
 
 	value = phy_read(phydev, MII_BMCR);
 	phy_write(phydev, MII_BMCR, (value & ~BMCR_PDOWN));
@@ -565,6 +664,7 @@ resume:
 	return 0;
 
 err:
+	priv->mii = NULL;
 	mdiobus_unregister(new_bus);
 reg_fail:
 	mdiobus_free(new_bus);
@@ -800,7 +900,7 @@ static void geth_resume_work(struct work_struct *work)
 	spin_unlock(&priv->lock);
 
 #if defined(CONFIG_SUNXI_EPHY)
-	if (!ephy_is_enable()) {
+	if (!priv->ac300 && !ephy_is_enable()) {
 		pr_info("[geth_resume] ephy is not enable, waiting...\n");
 		msleep(2000);
 		if (!ephy_is_enable()) {
