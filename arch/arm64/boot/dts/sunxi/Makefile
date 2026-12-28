@@ -10,6 +10,8 @@ dtb-$(CONFIG_ARCH_SUN50IW6P1) += sun50iw6p1-soc.dtb
 
 dtb-$(CONFIG_ARCH_SUN50IW8P1) += sun50iw8p1-fpga.dtb sun50iw8p1-soc.dtb
 dtb-$(CONFIG_ARCH_SUN50IW9P1) += $(if $(wildcard $(srctree)/$(src)/board.dts),board.dtb,sun50iw9p1-soc.dtb)
+dtb-$(CONFIG_ARCH_SUN50IW9P1) += sun50iw9p1-x9.dtb
+$(obj)/sun50iw9p1-x9.dtb: DTC_FLAGS += -@
 dtb-$(CONFIG_ARCH_SUN50IW10P1) += board.dtb
 dtb-$(CONFIG_ARCH_SUN50IW5T) += sun50iw5t-fpga.dtb
 
