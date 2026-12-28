@@ -28,20 +28,13 @@ skw-$(CONFIG_SKW_TDLS) += skw_tdls.o
 
 ccflags-$(CONFIG_SKW_CALIB_DPD) += -DSKW_IMPORT_NS
 
-ccflags-y += -I$(srctree)/include/linux/platform_data/
-
-ifneq ($(skw_extra_flags),)
-ccflags-y += $(skw_extra_flags)
-endif
-
 ccflags-y += -DCONFIG_SKW_RANDOM_MAC_FIXED_TO_EFUSE
-
-ifneq ($(skw_extra_symbols),)
-KBUILD_EXTRA_SYMBOLS += $(skw_extra_symbols)
-endif
+ccflags-y += -I$(obj)
 
 CFLAGS_trace.o := -I$(src)
-$(obj)/skw_core.o : $(obj)/version.h
+$(obj)/skw_core.o: $(obj)/version.h
+$(obj)/skw_dentry.o: $(obj)/version.h
+$(obj)/skw_vendor.o: $(obj)/version.h
 
 skw_abs_path := $(addprefix $(abspath $(srctree))/,$(filter-out /%,$(src)))$(filter /%,$(src))
 $(obj)/version.h: $(skw_abs_path)/genver.pl

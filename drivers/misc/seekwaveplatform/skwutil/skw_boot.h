@@ -29,11 +29,7 @@
 #include <linux/sched.h>
 #endif
 
-#ifdef SKW_EXT_INC
-#include "skw_platform_data.h"
-#else
 #include <linux/platform_data/skw_platform_data.h>
-#endif
 
 #ifdef CONFIG_WAKELOCK
 #include <linux/wakelock.h>

@@ -108,5 +108,6 @@ config VIRT_WIFI
 	  are wifi connections through a special rtnetlink device.
 
 source "drivers/net/wireless/uwe5622/Kconfig"
+source "drivers/net/wireless/seekwave/Kconfig"
 
 endif # WLAN

@@ -1829,6 +1829,11 @@ static void __exit skw_sdio_io_exit(void)
 	}
 	skw_sdio_info(" OK\n");
 }
+#ifdef MODULE
 module_init(skw_sdio_io_init)
+#else
+/* sunxi-mmc is linked after drivers/misc, so wait until it has probed. */
+late_initcall(skw_sdio_io_init);
+#endif
 module_exit(skw_sdio_io_exit)
 MODULE_LICENSE("GPL v2");
