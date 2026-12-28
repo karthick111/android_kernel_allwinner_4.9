@@ -24,6 +24,9 @@ dts-dirs += sunxi
 
 subdir-y	:= $(dts-dirs)
 
+# Direct single-DTB builds bypass the subdirectory Makefile.
+$(obj)/sunxi/sun50iw9p1-x9.dtb: DTC_FLAGS += -@
+
 dtstree		:= $(srctree)/$(src)
 
 dtb-$(CONFIG_OF_ALL_DTBS) := $(patsubst $(dtstree)/%.dts,%.dtb, $(foreach d,$(dts-dirs), $(wildcard $(dtstree)/$(d)/*.dts)))
