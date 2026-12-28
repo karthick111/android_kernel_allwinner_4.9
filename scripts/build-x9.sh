@@ -43,10 +43,11 @@ done
 make -j"$jobs" Image modules 2>&1 | tee "$out/build.log"
 test "$(cat include/config/kernel.release)" = 4.9.170
 # These drivers must be linked into vmlinux, not built as loadable modules.
+nm vmlinux > "$out/builtin-symbols.txt"
 for sym in \
-    skw_sdio_io_init skw_module_init kbase_driver_init uvc_init \
+    skw_sdio_io_init skw_module_init kbase_platform_driver_init uvc_init \
     vb2_core_queue_init vb2_queue_init vb2_create_framevec vb2_vmalloc_memops; do
-    nm vmlinux | grep -qw "$sym"
+    grep -qw "$sym" "$out/builtin-symbols.txt"
 done
 cp arch/arm64/boot/Image Module.symvers "$out/"
 cp .config "$out/kernel.config"
