@@ -170,6 +170,9 @@ static int ephy_config_init(struct phy_device *phydev)
 	phy_write(phydev, 0x1f, 0x0000);	/* Switch to Page 0 */
 
 #ifdef CONFIG_MFD_ACX00
+	/* AC300 uses MDIO control and has no AC200 MFD parent. */
+	if (!ephy_priv.acx)
+		return 0;
 	value = acx00_reg_read(ephy_priv.acx, EPHY_CTRL);
 	if (phydev->interface == PHY_INTERFACE_MODE_RMII)
 		value |= (1 << 11);
