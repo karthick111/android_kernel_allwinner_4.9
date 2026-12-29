@@ -5,11 +5,54 @@ config ARCH_SUNXI
 	select ARCH_HAS_RESET_CONTROLLER
 	select GENERIC_IRQ_CHIP
 	select PINCTRL
-	select PINCTRL_SUN50I_A64
+	select PINCTRL_SUN50I_A64 if !ARCH_SUN50IW9
 	select RESET_CONTROLLER
 	help
 	  This enables support for Allwinner sunxi based SoCs like the A64.
 
+if ARCH_SUNXI
+
+config ARCH_SUN50IW9
+	bool "Allwinner SUN50IW9 SoCs"
+	select ARCH_SUN50I
+	select ARCH_SUN50IW9P1
+
+config ARCH_SUN50I
+	bool
+
+config ARCH_SUN50IW9P1
+	bool
+
+# Select the board between FPGA and EVB
+
+choice
+	prompt "Allwinner development boards"
+	depends on ARCH_SUNXI
+	default FPGA_V4_PLATFORM
+
+config FPGA_V4_PLATFORM
+	bool "FPGAv4 board"
+	help
+	  Support for Allwinner's FPGAv4 board
+
+	config FPGA_V7_PLATFORM
+	bool "FPGAv7 board"
+	help
+	  Support for Allwinner's FPGAv7 board
+
+	config EVB_PLATFORM
+	bool "EVB board"
+	help
+	  Support for Allwinner's EVB board
+endchoice
+
+config SUNXI_SOC_NAME
+	string "The name of SUNXI SoC"
+	default ""
+	help
+	  Used for /sysfs/.../sysinfo.
+
+endif # end of ARCH_SUNXI
 config ARCH_ALPINE
 	bool "Annapurna Labs Alpine platform"
 	select ALPINE_MSI if PCI
@@ -230,5 +273,6 @@ config ARCH_ZYNQMP
 	bool "Xilinx ZynqMP Family"
 	help
 	  This enables support for Xilinx ZynqMP Family
+
 
 endmenu
