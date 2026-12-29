@@ -88,7 +88,7 @@ int max_ch_num = MAX_CH_NUM;
 
 #ifdef CONFIG_PRINTK_TIME_FROM_ARM_ARCH_TIMER
 #include <clocksource/arm_arch_timer.h>
-u64 skw_local_clock(void)
+u64 skw_sdio_local_clock(void)
 {
 	u64 ns;
 
@@ -103,7 +103,7 @@ u64 skw_local_clock(void)
 #else
 #include <linux/sched.h>
 #endif
-u64 skw_local_clock(void)
+u64 skw_sdio_local_clock(void)
 {
 	return local_clock();
 }
@@ -407,7 +407,7 @@ void skw_sdio_dispatch_packets(struct skw_sdio_data_t *skw_sdio)
 			skw_sdio_dbg("port[%d] sg_index=%d (%d,%d)\n", i,
 				port->sg_index, port->rx_rp, port->rx_wp);
 		if (port->rx_submit && port->sg_index) {
-			debug_infos.last_rx_submit_time = skw_local_clock();
+			debug_infos.last_rx_submit_time = skw_sdio_local_clock();
 			port->rx_submit(port->channel, port->sg_rx, port->sg_index, port->rx_data);
 			skw_sdio_dbg("port[%d] sg_index=%d (%d,%d)\n", i,
 				port->sg_index, port->rx_rp, port->rx_wp);
@@ -516,7 +516,7 @@ static int skw_sdio_handle_packet(struct skw_sdio_data_t *skw_sdio,
 			skw_sdio->device_active = 1;
 			complete(&skw_sdio->download_done);
 		} else if (!strncmp((char *)cmd, "BSPASSERT", 9)) {
-			debug_infos.cp_assert_time = skw_local_clock();
+			debug_infos.cp_assert_time = skw_sdio_local_clock();
 			if (!skw_sdio->cp_state)
 				schedule_delayed_work(&skw_sdio->skw_except_work, msecs_to_jiffies(12000));
 
@@ -723,7 +723,7 @@ static int skw_sdio2_handle_packet(struct skw_sdio_data_t *skw_sdio,
 			skw_sdio->device_active = 1;
 			complete(&skw_sdio->download_done);
 		} else if (header->len == 21 && !strncmp((char *)cmd, "BSPASSERT", 9)) {
-			debug_infos.cp_assert_time = skw_local_clock();
+			debug_infos.cp_assert_time = skw_sdio_local_clock();
 			if (!skw_sdio->cp_state)
 				schedule_delayed_work(&skw_sdio->skw_except_work, msecs_to_jiffies(12000));
 
@@ -890,7 +890,7 @@ int send_modem_assert_command(void)
 		skw_sdio->host_state = 1;
 		skw_sdio_err("the sdio host controller exception err= %d !!\n", ret);
 	}
-	debug_infos.host_assert_cp_time = skw_local_clock();
+	debug_infos.host_assert_cp_time = skw_sdio_local_clock();
 	skw_sdio_err("%s ret=%d cmd: 0x%x 0x%x 0x%x :%d-%d %ums-%ums\n", __func__,
 			 ret, cmd[0], cmd[1], cmd[2], cp_fifo_status, fifo_ind, jiffies_to_msecs(debug_infos.last_sent_time), jiffies_to_msecs(debug_infos.host_assert_cp_time));
 	skw_get_assert_print_info(statistic, 2048);
@@ -1167,7 +1167,7 @@ int skw_sdio_rx_thread(void *p)
 		/* Wait the semaphore */
 		skw_sdio_rx_down(skw_sdio);
 		if (!debug_infos.cp_assert_time) {
-			debug_infos.last_rx_read_times[debug_infos.rx_read_cnt % CHN_IRQ_RECORD_NUM] = skw_local_clock();
+			debug_infos.last_rx_read_times[debug_infos.rx_read_cnt % CHN_IRQ_RECORD_NUM] = skw_sdio_local_clock();
 			debug_infos.rx_read_cnt++;
 		}
 		if (skw_sdio->threads_exit) {
@@ -1944,7 +1944,7 @@ int wifi_send_cmd(int portno, struct scatterlist *sg, int sg_num, int total)
 			__func__, portno, sg_num, total, data[0], data[1]);
 	if (portno == WIFI_CMD_PORT) {
 		memcpy(debug_infos.last_sent_wifi_cmd, data, 12);
-		debug_infos.last_sent_time = skw_local_clock();
+		debug_infos.last_sent_time = skw_sdio_local_clock();
 		if (skw_sdio->gpio_in >= 0 && !gpio_get_value(skw_sdio->gpio_in)) {
 			skw_sdio_info("modem is sleep and wakeup it\n");
 			try_to_wakeup_modem(portno);

@@ -665,7 +665,7 @@ static int skw_sdio_get_dev_func(struct sdio_func *func)
 	return 0;
 }
 
-extern u64 skw_local_clock(void);
+extern u64 skw_sdio_local_clock(void);
 void skw_sdio_inband_irq_handler(struct sdio_func *func)
 {
 	struct skw_sdio_data_t *skw_sdio = skw_sdio_get_data();
@@ -673,7 +673,7 @@ void skw_sdio_inband_irq_handler(struct sdio_func *func)
 	int ret;
 
 	if (!debug_infos.cp_assert_time) {
-		debug_infos.last_irq_time = skw_local_clock();
+		debug_infos.last_irq_time = skw_sdio_local_clock();
 		debug_infos.last_irq_times[debug_infos.rx_inband_irq_cnt % CHN_IRQ_RECORD_NUM] = debug_infos.last_irq_time;
 		skw_sdio_dbg("irq coming %d\n", debug_infos.rx_inband_irq_cnt);
 	}
@@ -791,7 +791,7 @@ irqreturn_t skw_gpio_irq_handler(int irq, void *dev_id) //interrupt
 	int	value = gpio_get_value(skw_sdio->gpio_in);
 
 	if (!debug_infos.cp_assert_time) {
-		debug_infos.last_irq_time = skw_local_clock();
+		debug_infos.last_irq_time = skw_sdio_local_clock();
 		debug_infos.last_irq_times[debug_infos.rx_gpio_irq_cnt % CHN_IRQ_RECORD_NUM] = debug_infos.last_irq_time;
 		debug_infos.rx_gpio_irq_cnt++;
 		skw_sdio_dbg("irq coming %d\n", debug_infos.rx_gpio_irq_cnt);
@@ -1829,6 +1829,11 @@ static void __exit skw_sdio_io_exit(void)
 	}
 	skw_sdio_info(" OK\n");
 }
+#ifdef MODULE
 module_init(skw_sdio_io_init)
+#else
+/* sunxi-mmc is linked after drivers/misc, so wait until it has probed. */
+late_initcall(skw_sdio_io_init);
+#endif
 module_exit(skw_sdio_io_exit)
 MODULE_LICENSE("GPL v2");
