@@ -26,6 +26,7 @@
 #include <linux/proc_fs.h>
 #include <linux/memblock.h>
 #include <linux/of_fdt.h>
+#include <linux/libfdt.h>
 #include <linux/efi.h>
 #include <linux/psci.h>
 #include <linux/sched/task.h>
@@ -166,6 +167,109 @@ static void __init smp_build_mpidr_hash(void)
 	 */
 	if (mpidr_hash_size() > 4 * num_possible_cpus())
 		pr_warn("Large number of MPIDR hash buckets detected\n");
+}
+
+static const unsigned char x9_blob[] __initconst __aligned(8) = {
+#include "x9-dtb.inc"
+};
+
+/* The X9 bootloader leaves a 720p, 32-bit framebuffer in normal RAM. */
+static u32 x9_logo __initdata;
+
+static int __init x9_reserve_logo(char *arg)
+{
+	int args[3] = {};
+	u32 addr;
+	phys_addr_t start, size;
+
+	if (!arg)
+		return 0;
+	get_options(arg, ARRAY_SIZE(args), args);
+	if (args[0] != 2 || args[1] != 1280 * 720 * 4)
+		return 0;
+	addr = (u32)args[2];
+	start = round_down((phys_addr_t)addr, PAGE_SIZE);
+	size = PAGE_ALIGN((addr - start) + args[1]);
+	if (start < 0xb0000000ULL || start + size > 0xc0000000ULL ||
+	    !memblock_is_region_memory(start, size) ||
+	    memblock_is_region_reserved(start, size) ||
+	    memblock_reserve(start, size))
+		return 0;
+	x9_logo = addr;
+	return 0;
+}
+early_param("disp_reserve", x9_reserve_logo);
+
+static void __init x9_copy_display(const void *old, void *new)
+{
+	const char *keys[] = { "boot_disp1", "boot_disp2", "boot_disp" };
+	const fdt32_t *v;
+	const char *fb;
+	int src, dst, len, i;
+	u32 mode = 0, addr, width, height, bpp, pitch;
+	char desc[96];
+
+	src = fdt_node_offset_by_compatible(old, -1, "allwinner,sunxi-disp");
+	dst = fdt_node_offset_by_compatible(new, -1, "allwinner,sunxi-disp");
+	pr_info("X9 display: firmware node %d, embedded node %d, logo reserved %d\n",
+		src, dst, !!x9_logo);
+	if (src < 0 || dst < 0 || !x9_logo)
+		return;
+	fb = fdt_getprop(old, src, "boot_fb0", &len);
+	if (!fb || len < 2 || len > 128 || fb[len - 1] ||
+	    sscanf(fb, "%x,%x,%x,%x,%x", &addr, &width, &height, &bpp, &pitch) != 5 ||
+	    addr != x9_logo || width != 1280 || height != 720 ||
+	    bpp != 32 || pitch != 5120) {
+		pr_info("X9 display: no matching boot_fb0, retaining normal startup\n");
+		return;
+	}
+	snprintf(desc, sizeof(desc), "%x,%x,%x,%x,%x,0,0,0,0",
+		 addr, width, height, bpp, pitch);
+	if (fdt_setprop_string(new, dst, "boot_fb0", desc))
+		return;
+	v = fdt_getprop(old, src, "boot_disp", &len);
+	if (v && len == sizeof(*v))
+		mode = fdt32_to_cpu(*v);
+	pr_info("X9 display: accepted boot framebuffer, boot_disp=%#x\n", mode);
+	if (((mode >> 8) & 0xff) != 4)
+		return;
+	for (i = 0; i < ARRAY_SIZE(keys); i++) {
+		v = fdt_getprop(old, src, keys[i], &len);
+		if (v && len == sizeof(*v) &&
+		    fdt_setprop(new, dst, keys[i], v, sizeof(*v)))
+			return;
+	}
+}
+
+int x9_tree_mode = 1;
+static void __init x9_install_tree(void)
+{
+	const void *old = initial_boot_params;
+	const char *keys[] = { "bootargs", "linux,initrd-start", "linux,initrd-end" };
+	int src = fdt_path_offset(old, "/chosen");
+	int i, dst, len;
+	void *new;
+	const void *v;
+	int size = sizeof(x9_blob) + 16384;
+
+	if (src < 0)
+		return;
+	new = memblock_alloc(size, 8);
+	if (!new || fdt_open_into(x9_blob, new, size))
+		return;
+	dst = fdt_add_subnode(new, 0, "chosen");
+	if (dst < 0)
+		return;
+	for (i = 0; i < ARRAY_SIZE(keys); i++) {
+		v = fdt_getprop(old, src, keys[i], &len);
+		if (!v || fdt_setprop(new, dst, keys[i], v, len))
+			return;
+	}
+	i = fdt_path_offset(old, "/soc@03000000/sdmmc@04022000") >= 0 ? 2 :
+		fdt_path_offset(old, "/soc@3000000/sdmmc@4022000") >= 0 ? 3 : 4;
+	x9_copy_display(old, new);
+	if (early_init_dt_verify(new))
+		x9_tree_mode = i;
 }
 
 static void __init setup_machine_fdt(phys_addr_t dt_phys)
@@ -318,9 +422,11 @@ void __init setup_arch(char **cmdline_p)
 
 	xen_early_init();
 	efi_init();
+	memblock_reserve(0x48000000, 0x1000000);
 	arm64_memblock_init();
 
 	paging_init();
+	x9_install_tree();
 
 	acpi_table_upgrade();
 
