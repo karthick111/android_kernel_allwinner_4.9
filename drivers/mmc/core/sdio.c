@@ -841,6 +841,20 @@ static int mmc_sdio_reinit_card(struct mmc_host *host)
 	return mmc_sdio_init_card(host, host->card->ocr, host->card);
 }
 
+/* SeekWave calls this after a chip reset with the SDIO host claimed. */
+int sdio_reset_comm(struct mmc_card *card)
+{
+	struct mmc_host *host = card->host;
+
+	if (host->card != card)
+		return -ENODEV;
+	mmc_retune_disable(host);
+	mmc_set_clock(host, host->f_min);
+	return mmc_sdio_reinit_card(host);
+}
+EXPORT_SYMBOL_GPL(sdio_reset_comm);
+
+
 /*
  * Host is being removed. Free up the current card.
  */
