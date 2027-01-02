@@ -67,6 +67,87 @@ struct disp_layer_config_inner eink_para[16];
 #endif
 
 struct disp_layer_config lyr_cfg[16];
+struct x9_disp_fb_info2 {
+	int                      fd;
+	struct disp_rectsz       size[3];
+	unsigned int             align[3];
+	enum disp_pixel_format   format;
+	enum disp_color_space    color_space;
+	int                      trd_right_fd;
+	bool                     pre_multiply;
+	struct disp_rect64       crop;
+	enum disp_buffer_flags   flags;
+	enum disp_scan_flags     scan;
+	enum disp_eotf           eotf;
+	int                      depth;
+	unsigned int             fbd_en;
+
+	int                      metadata_fd;
+	unsigned int             metadata_size;
+	unsigned int             metadata_flag;
+};
+struct x9_disp_layer_info2 {
+	enum disp_layer_mode      mode;
+	unsigned char             zorder;
+	unsigned char             alpha_mode;
+	unsigned char             alpha_value;
+	struct disp_rect          screen_win;
+	bool                      b_trd_out;
+	enum disp_3d_out_mode     out_trd_mode;
+	union {
+		unsigned int            color;
+		struct x9_disp_fb_info2    fb;
+	};
+
+	unsigned int              id;
+	struct disp_atw_info      atw;
+	enum disp_transform transform;
+	struct disp_snr_info snr;
+};
+struct x9_disp_layer_config2 {
+	struct x9_disp_layer_info2 info;
+	bool enable;
+	unsigned int channel;
+	unsigned int layer_id;
+};
+/* Android 10's X9 composer predates the hdr_type field. */
+struct x9_output_config {
+	u32 common[9];
+	u32 aspect_ratio;
+	u32 reserve1;
+};
+
+/* X9 Android 10 composer submits the pre-LBC layer layout. */
+static int x9_copy_layers(struct disp_layer_config2 *dst, void __user *src,
+                          unsigned long count)
+{
+    struct x9_disp_layer_config2 in;
+    unsigned long i;
+    const size_t prefix = offsetof(struct x9_disp_fb_info2, metadata_fd);
+
+    BUILD_BUG_ON(offsetof(struct disp_fb_info2, lbc_en) !=
+                 offsetof(struct x9_disp_fb_info2, metadata_fd));
+    if (count > 16)
+        return -EINVAL;
+    for (i = 0; i < count; ++i, ++dst) {
+        if (copy_from_user(&in, (char __user *)src + i * sizeof(in), sizeof(in)))
+            return -EFAULT;
+        memset(dst, 0, sizeof(*dst));
+        memcpy(dst, &in, offsetof(struct x9_disp_layer_info2, fb) + prefix);
+        dst->info.fb.metadata_fd = in.info.fb.metadata_fd;
+        dst->info.fb.metadata_size = in.info.fb.metadata_size;
+        dst->info.fb.metadata_flag = in.info.fb.metadata_flag;
+        dst->info.id = in.info.id;
+        dst->info.atw = in.info.atw;
+        dst->info.transform = in.info.transform;
+        dst->info.snr = in.info.snr;
+        dst->enable = in.enable;
+        dst->channel = in.channel;
+        dst->layer_id = in.layer_id;
+    }
+    return 0;
+}
+
 struct disp_layer_config2 lyr_cfg2[16];
 struct disp_layer_config2 lyr_cfg2_1[16];
 static spinlock_t sync_finish_lock;
@@ -3886,13 +3967,20 @@ long disp_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 
 	case DISP_DEVICE_SET_CONFIG:
 	{
-		struct disp_device_config config;
+		struct disp_device_config config = { 0 };
+		struct x9_output_config legacy = { 0 };
 
-		if (copy_from_user(&config, (void __user *)ubuffer[1],
-			sizeof(struct disp_device_config))) {
+		if (copy_from_user(&legacy, (void __user *)ubuffer[1],
+			sizeof(legacy))) {
 			__wrn("copy_from_user fail\n");
 			return  -EFAULT;
 		}
+		BUILD_BUG_ON(offsetof(struct disp_device_config, hdr_type) !=
+			     sizeof(legacy.common));
+		BUILD_BUG_ON(sizeof(legacy) != 44);
+		memcpy(&config, legacy.common, sizeof(legacy.common));
+		config.aspect_ratio = legacy.aspect_ratio;
+		config.reserve1 = legacy.reserve1;
 		suspend_output_type[ubuffer[0]] = config.type;
 
 		ret = bsp_disp_device_set_config(ubuffer[0], &config);
@@ -3901,7 +3989,8 @@ long disp_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 
 	case DISP_DEVICE_GET_CONFIG:
 	{
-		struct disp_device_config config;
+		struct disp_device_config config = { 0 };
+		struct x9_output_config legacy = { 0 };
 
 		if (mgr && dispdev)
 			dispdev->get_static_config(dispdev, &config);
@@ -3909,8 +3998,11 @@ long disp_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			ret = -EFAULT;
 
 		if (ret == 0) {
-			if (copy_to_user((void __user *)ubuffer[1], &config,
-				sizeof(struct disp_device_config))) {
+			memcpy(legacy.common, &config, sizeof(legacy.common));
+			legacy.aspect_ratio = config.aspect_ratio;
+			legacy.reserve1 = config.reserve1;
+			if (copy_to_user((void __user *)ubuffer[1], &legacy,
+				sizeof(legacy))) {
 				__wrn("copy_to_user fail\n");
 				return  -EFAULT;
 			}
@@ -4144,9 +4236,7 @@ long disp_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		else
 			pLyr_cfg2 = lyr_cfg2_1;
 
-		if (copy_from_user(pLyr_cfg2,
-		    (void __user *)ubuffer[1],
-		    sizeof(struct disp_layer_config2) * ubuffer[2])) {
+		if (x9_copy_layers(pLyr_cfg2, (void __user *)ubuffer[1], ubuffer[2])) {
 			__wrn("copy_from_user fail\n");
 
 			return  -EFAULT;
@@ -4189,9 +4279,7 @@ long disp_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		else
 			pLyr_cfg2 = lyr_cfg2_1;
 
-		if (copy_from_user(pLyr_cfg2,
-		    (void __user *)ubuffer[1],
-		    sizeof(struct disp_layer_config2) * ubuffer[2])) {
+		if (x9_copy_layers(pLyr_cfg2, (void __user *)ubuffer[1], ubuffer[2])) {
 			__wrn("copy_from_user fail\n");
 
 			return  -EFAULT;

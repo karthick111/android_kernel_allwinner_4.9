@@ -17,7 +17,7 @@ extern struct de_feat de330_mode2_features;
 
 s32 de_feat_get_num_screens(void)
 {
-	return de_cur_features->num_screens;
+	return de_cur_features ? de_cur_features->num_screens : 0;
 }
 
 s32 de_feat_get_num_chns(u32 disp)

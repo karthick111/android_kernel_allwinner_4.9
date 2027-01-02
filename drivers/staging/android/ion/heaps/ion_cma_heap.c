@@ -113,6 +113,14 @@ static int __ion_add_cma_heap(struct cma *cma, void *data)
 	cma_heap->heap.ops = &ion_cma_ops;
 	cma_heap->heap.type = ION_HEAP_TYPE_DMA;
 	cma_heap->heap.name = cma_get_name(cma);
+	/*
+	 * The X9's Android 10 Cedar userspace still requests the legacy
+	 * Allwinner CMA heap mask (1 << 4). The generic 5.4 ION allocator
+	 * otherwise assigns the first free DMA heap ID, so ION_IOC_ALLOC
+	 * fails before the decoder can allocate a contiguous buffer.
+	 * Reserve the legacy bit while retaining the generic CMA backend.
+	 */
+	cma_heap->heap.id = (1U << 4);
 
 	ret = ion_device_add_heap(&cma_heap->heap);
 	if (ret)
