@@ -327,7 +327,13 @@ static ssize_t gadget_dev_desc_UDC_store(struct config_item *item,
 			goto err;
 		}
 		gi->composite.gadget_driver.udc_name = name;
-		ret = usb_gadget_probe_driver(&gi->composite.gadget_driver);
+		{
+			extern int x9_usb_bind;
+
+			WRITE_ONCE(x9_usb_bind, 1);
+			ret = usb_gadget_probe_driver(&gi->composite.gadget_driver);
+			WRITE_ONCE(x9_usb_bind, ret == -ENODEV ? 2 : ret ? 3 : 4);
+		}
 		if (ret) {
 			gi->composite.gadget_driver.udc_name = NULL;
 			goto err;

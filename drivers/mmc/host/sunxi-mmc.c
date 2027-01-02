@@ -2874,6 +2874,11 @@ static int sunxi_mmc_probe(struct platform_device *pdev)
 #endif
 
 	mmc_of_parse(mmc);
+	if (of_device_is_compatible(pdev->dev.of_node, "allwinner,sunxi-mmc-v4p6x")) {
+		mmc->caps2 &= ~(MMC_CAP2_HS400 | MMC_CAP2_HS200);
+		mmc->caps &= ~(MMC_CAP_1_8V_DDR | MMC_CAP_1_2V_DDR | MMC_CAP_3_3V_DDR);
+		mmc->f_max = 25000000;
+	}
 	sunxi_mmc_extra_of_parse(mmc);
 
 	host->dma_mask = DMA_BIT_MASK(64);
@@ -3246,13 +3251,23 @@ void sunxi_shutdown_mmc(struct platform_device *pdev)
 		host->sunxi_mmc_shutdown(pdev);
 }
 
+int x9_mmc_stage;
+static int x9_mmc_probe(struct platform_device *pdev)
+{
+	int ret = sunxi_mmc_probe(pdev);
+
+	if (of_device_is_compatible(pdev->dev.of_node, "allwinner,sunxi-mmc-v4p6x"))
+		WRITE_ONCE(x9_mmc_stage, !ret ? 4 : ret == -EPROBE_DEFER ? 2 : 3);
+	return ret;
+}
+
 static struct platform_driver sunxi_mmc_driver = {
 	.driver = {
 		   .name = "sunxi-mmc",
 		   .of_match_table = of_match_ptr(sunxi_mmc_of_match),
 		   .pm = sunxi_mmc_pm_ops,
 		   },
-	.probe = sunxi_mmc_probe,
+	.probe = x9_mmc_probe,
 	.remove = sunxi_mmc_remove,
 	.shutdown = sunxi_shutdown_mmc,
 };

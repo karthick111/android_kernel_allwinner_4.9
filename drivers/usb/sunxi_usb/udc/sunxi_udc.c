@@ -66,6 +66,16 @@ static sunxi_udc_io_t g_sunxi_udc_io;
 static u32 usb_connect;
 static u32 is_controller_alive;
 static u8 is_udc_enable;   /* is udc enable by gadget? */
+static int x9_reset_seen, x9_switch, x9_ready;
+int x9_link_state(void)
+{
+	if (READ_ONCE(x9_reset_seen))
+		return 7;
+	if (!READ_ONCE(is_controller_alive))
+		return READ_ONCE(is_udc_enable) ? 2 : 1;
+	return !READ_ONCE(x9_ready) ? 3 : !READ_ONCE(is_udc_enable) ? 4 :
+		READ_ONCE(x9_switch) ? 6 : 5;
+}
 
 static bool charger_mode;
 
@@ -1920,6 +1930,7 @@ static irqreturn_t sunxi_udc_irq(int dummy, void *_dev)
 
 	/* RESET */
 	if (usb_irq & USBC_INTUSB_RESET) {
+		WRITE_ONCE(x9_reset_seen, 1);
 		DMSG_INFO_UDC("IRQ: reset\n");
 
 		USBC_INT_ClearMiscPending(g_sunxi_udc_io.usb_bsp_hdle,
@@ -3041,6 +3052,7 @@ static s32  usbd_start_work(void)
 
 	USBC_Dev_ConectSwitch(g_sunxi_udc_io.usb_bsp_hdle,
 			USBC_DEVICE_SWITCH_ON);
+	WRITE_ONCE(x9_switch, 1);
 	return 0;
 }
 
@@ -3056,6 +3068,7 @@ static s32  usbd_stop_work(void)
 
 	USBC_Dev_ConectSwitch(g_sunxi_udc_io.usb_bsp_hdle,
 			USBC_DEVICE_SWITCH_OFF); /* default is pulldown */
+	WRITE_ONCE(x9_switch, 0);
 	return 0;
 }
 
@@ -3401,6 +3414,7 @@ int sunxi_usb_device_enable(void)
 	usb_connect	= 0;
 	crq_bRequest	= 0;
 	is_controller_alive = 1;
+	WRITE_ONCE(x9_ready, 0);
 
 #if defined(CONFIG_ARCH_SUN8IW6)
 	retval = sunxi_get_udc_resource(pdev, &g_sunxi_udc_io);
@@ -3475,6 +3489,7 @@ int sunxi_usb_device_enable(void)
 		goto err;
 	}
 
+	WRITE_ONCE(x9_ready, 1);
 	if (udc->driver && is_udc_enable) {
 		sunxi_udc_enable(udc);
 		cfg_udc_command(SW_UDC_P_ENABLE);

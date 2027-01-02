@@ -1221,6 +1221,11 @@ int usb_add_gadget_udc_release(struct device *parent, struct usb_gadget *gadget,
 
 	usb_gadget_set_state(gadget, USB_STATE_NOTATTACHED);
 	udc->vbus = true;
+	{
+		extern int x9_udc;
+
+		WRITE_ONCE(x9_udc, !strcmp(dev_name(&udc->dev), "5100000.udc-controller") ? 2 : 1);
+	}
 
 	/* pick up one of pending gadget drivers */
 	ret = check_pending_gadget_drivers(udc);
