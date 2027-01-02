@@ -185,6 +185,11 @@ void die(const char *str, struct pt_regs *regs, int err)
 
 	console_verbose();
 	bust_spinlocks(1);
+	{
+		extern unsigned long x9_fault_pc;
+
+		WRITE_ONCE(x9_fault_pc, regs->pc);
+	}
 	ret = __die(str, err, regs);
 
 	if (regs && kexec_should_crash(current))

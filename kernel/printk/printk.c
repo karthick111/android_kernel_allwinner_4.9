@@ -30,6 +30,8 @@
 #include <linux/module.h>
 #include <linux/moduleparam.h>
 #include <linux/delay.h>
+#include <linux/mount.h>
+#include <linux/of_platform.h>
 #include <linux/smp.h>
 #include <linux/security.h>
 #include <linux/memblock.h>
@@ -872,6 +874,41 @@ static ssize_t devkmsg_write(struct kiocb *iocb, struct iov_iter *from)
 		}
 	}
 
+	if (current->tgid == 1) {
+		extern int x9_phase, x9_fault;
+		static const char * const steps[] = {
+			"init first stage started", "init second stage started",
+			"processing action (early-init", "processing action (init)",
+			"starting service 'servicemanager'", "starting service 'hwservicemanager'",
+			"starting service 'vndservicemanager'", "processing action (late-init)",
+			"processing action (fs)", "processing action (post-fs",
+			"starting service 'zygote", "starting service 'adbd'"
+		};
+		unsigned int i;
+
+		for (i = 0; i < ARRAY_SIZE(steps); ++i)
+			if (strstr(line, steps[i]) && i + 1 > READ_ONCE(x9_phase))
+				WRITE_ONCE(x9_phase, i + 1);
+		if (level == 2) {
+			int reason = 8;
+
+			if (strstr(line, "Timed out waiting for"))
+				reason = 1;
+			else if (strstr(line, "critical process"))
+				reason = 2;
+			else if (strstr(line, "Failed to mount required partitions"))
+				reason = 3;
+			else if (strstr(line, "property") || strstr(line, "Property"))
+				reason = 4;
+			else if (strstr(line, "namespace") || strstr(line, "Namespace"))
+				reason = 5;
+			else if (strstr(line, "seccomp"))
+				reason = 6;
+			else if (strstr(line, "epoll") || strstr(line, "signalfd"))
+				reason = 7;
+			cmpxchg(&x9_fault, 0, reason);
+		}
+	}
 	devkmsg_emit(facility, level, "%s", line);
 	kfree(buf);
 	return ret;

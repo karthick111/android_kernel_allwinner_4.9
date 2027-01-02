@@ -279,6 +279,13 @@ static unsigned long get_symbol_pos(unsigned long addr,
 /*
  * Lookup an address but don't bother to find any names.
  */
+unsigned int x9_symbol_id(unsigned long pc)
+{
+	if (!is_ksym_addr(pc))
+		return 59048;
+	return min_t(unsigned int, get_symbol_pos(pc, NULL, NULL), 59048);
+}
+
 int kallsyms_lookup_size_offset(unsigned long addr, unsigned long *symbolsize,
 				unsigned long *offset)
 {

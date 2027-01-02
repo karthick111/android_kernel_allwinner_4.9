@@ -1,3 +1,4 @@
+#include <linux/delay.h>
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  *  linux/kernel/reboot.c
@@ -13,6 +14,7 @@
 #include <linux/kmod.h>
 #include <linux/kmsg_dump.h>
 #include <linux/reboot.h>
+#include <linux/mount.h>
 #include <linux/suspend.h>
 #include <linux/syscalls.h>
 #include <linux/syscore_ops.h>
@@ -243,8 +245,40 @@ void migrate_to_reboot_cpu(void)
  *	Shutdown everything and perform a clean reboot.
  *	This is not safe to call in interrupt context.
  */
+int x9_phase, x9_fault, x9_signal;
 void kernel_restart(char *cmd)
 {
+	extern void x9_checkpoint(unsigned int count);
+	unsigned int cause = READ_ONCE(x9_fault);
+	unsigned int stage;
+	extern int x9_restarting;
+
+	WRITE_ONCE(x9_restarting, 1);
+	if (!cause) {
+		switch (READ_ONCE(x9_signal)) {
+		case SIGSEGV: cause = 1; break;
+		case SIGBUS: cause = 2; break;
+		case SIGILL: cause = 3; break;
+		case SIGABRT: cause = 4; break;
+		case SIGSYS: cause = 5; break;
+		case SIGTRAP: case SIGFPE: case SIGSTKFLT: cause = 6; break;
+		default: cause = cmd && !strcmp(cmd, "bootloader") ? 7 : 8;
+		}
+		stage = 1;
+	} else {
+		stage = 2;
+	}
+	if (READ_ONCE(x9_signal) == SIGABRT) {
+		extern int x9_origin, x9_detail;
+
+		stage = READ_ONCE(x9_origin) + 2;
+		cause = READ_ONCE(x9_detail) ?: 11;
+	}
+	x9_checkpoint(stage);
+	msleep(2100);
+	x9_checkpoint(cause);
+	msleep(2100);
+	x9_checkpoint(READ_ONCE(x9_phase) ?: 11);
 	kernel_restart_prepare(cmd);
 	migrate_to_reboot_cpu();
 	syscore_shutdown();

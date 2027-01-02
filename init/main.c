@@ -1272,6 +1272,9 @@ static const char *initcall_level_names[] __initdata = {
 	"late",
 };
 
+extern int x9_tree_mode;
+void x9_checkpoint(unsigned int count);
+
 static void __init do_initcall_level(int level, char *command_line)
 {
 	initcall_entry_t *fn;
@@ -1283,9 +1286,11 @@ static void __init do_initcall_level(int level, char *command_line)
 		   NULL, &repair_env_string);
 
 	trace_initcall_level(initcall_level_names[level]);
-	for (fn = initcall_levels[level]; fn < initcall_levels[level+1]; fn++)
+	for (fn = initcall_levels[level]; fn < initcall_levels[level+1]; fn++) {
 		do_one_initcall(initcall_from_entry(fn));
+	}
 }
+
 
 static void __init do_initcalls(void)
 {
@@ -1424,6 +1429,8 @@ static int __ref kernel_init(void *unused)
 
 	if (ramdisk_execute_command) {
 		ret = run_init_process(ramdisk_execute_command);
+		if (ret)
+			x9_checkpoint(10);
 		if (!ret)
 			return 0;
 		pr_err("Failed to execute %s (error %d)\n",
@@ -1452,6 +1459,64 @@ static int __ref kernel_init(void *unused)
 	panic("No working init found.  Try passing init= option to kernel. "
 	      "See Linux Documentation/admin-guide/init.rst for guidance.");
 }
+
+/* Temporary X9 bring-up probe. Restore only PH5, never the whole bank. */
+void x9_checkpoint(unsigned int count)
+{
+	void __iomem *cfg = ioremap(0x0300b0fc, 20);
+	void __iomem *dat;
+	u32 mux, level;
+
+	if (!cfg)
+		return;
+	dat = cfg + 16;
+	mux = readl(cfg) & (0xf << 20);
+	level = readl(dat) & BIT(5);
+	writel((readl(cfg) & ~(0xf << 20)) | BIT(20), cfg);
+	writel(readl(dat) | BIT(5), dat);
+	msleep(80);
+	while (count--) {
+		writel(readl(dat) & ~BIT(5), dat);
+		msleep(260);
+		writel(readl(dat) | BIT(5), dat);
+		msleep(260);
+	}
+	writel((readl(dat) & ~BIT(5)) | level, dat);
+	writel((readl(cfg) & ~(0xf << 20)) | mux, cfg);
+	iounmap(cfg);
+}
+
+int x9_udc, x9_usb_bind, x9_restarting;
+void __iomem *x9_ph5;
+static void x9_progress(struct work_struct *work);
+static DECLARE_DELAYED_WORK(x9_poll, x9_progress);
+
+static void x9_progress(struct work_struct *work)
+{
+	extern int x9_phase;
+	static int reports;
+	extern int x9_link_state(void);
+	int bind = READ_ONCE(x9_usb_bind);
+	int udc = READ_ONCE(x9_udc);
+
+	if (READ_ONCE(x9_restarting))
+		return;
+	x9_checkpoint(x9_link_state());
+	msleep(2300);
+	if (READ_ONCE(x9_restarting))
+		return;
+	x9_checkpoint(bind ? bind + 3 : udc + 1);
+	if (++reports < 3)
+		schedule_delayed_work(&x9_poll, 20 * HZ);
+}
+
+static int __init x9_report_init(void)
+{
+	x9_ph5 = ioremap(0x0300b0fc, 20);
+	schedule_delayed_work(&x9_poll, 25 * HZ);
+	return 0;
+}
+late_initcall(x9_report_init);
 
 static noinline void __init kernel_init_freeable(void)
 {
@@ -1486,7 +1551,9 @@ static noinline void __init kernel_init_freeable(void)
 	/* Initialize page ext after all struct pages are initialized. */
 	page_ext_init();
 
+	pr_notice("X9: entering do_basic_setup()\n");
 	do_basic_setup();
+	pr_notice("X9: returned from do_basic_setup()\n");
 
 	/* Open the /dev/console on the rootfs, this should never fail */
 	if (ksys_open((const char __user *) "/dev/console", O_RDWR, 0) < 0)

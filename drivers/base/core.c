@@ -894,6 +894,7 @@ static void device_links_missing_supplier(struct device *dev)
  *
  * Links without the DL_FLAG_MANAGED flag set are ignored.
  */
+int x9_dependency;
 int device_links_check_suppliers(struct device *dev)
 {
 	struct device_link *link;
@@ -906,6 +907,8 @@ int device_links_check_suppliers(struct device *dev)
 	mutex_lock(&wfs_lock);
 	if (!list_empty(&dev->links.needs_suppliers) &&
 	    dev->links.need_for_probe) {
+		if (strstr(dev_name(dev), "4022000"))
+			WRITE_ONCE(x9_dependency, 2);
 		mutex_unlock(&wfs_lock);
 		return -EPROBE_DEFER;
 	}
@@ -919,6 +922,14 @@ int device_links_check_suppliers(struct device *dev)
 
 		if (link->status != DL_STATE_AVAILABLE &&
 		    !(link->flags & DL_FLAG_SYNC_STATE_ONLY)) {
+			if (strstr(dev_name(dev), "4022000")) {
+				const char *n = dev_name(link->supplier);
+
+				WRITE_ONCE(x9_dependency, strstr(n, "pinctrl") ? 3 :
+					strstr(n, "ccu") ? 4 :
+					strstr(n, "regulator") || strstr(n, "axp") ||
+					strstr(n, "aldo") || strstr(n, "dldo") ? 5 : 6);
+			}
 			device_links_missing_supplier(dev);
 			ret = -EPROBE_DEFER;
 			break;

@@ -94,6 +94,14 @@
  * the test for invalid PMBR.  Not __initdata because reloading
  * the partition tables happens after init too.
  */
+int x9_gpt;
+static void x9_gpt_mark(struct parsed_partitions *state, int code)
+{
+	const char *n = state->bdev->bd_disk->disk_name;
+	if (!strncmp(n, "mmcblk", 6) && !n[7] && code > x9_gpt)
+		x9_gpt = code;
+}
+
 static int force_gpt;
 static int __init
 force_gpt_fn(char *str)
@@ -346,6 +354,7 @@ static int is_gpt_valid(struct parsed_partitions *state, u64 lba,
 		return 0;
 
 	/* Check the GUID Partition Table signature */
+	x9_gpt_mark(state, 4);
 	if (le64_to_cpu((*gpt)->signature) != GPT_HEADER_SIGNATURE) {
 		pr_debug("GUID Partition Table Header signature is wrong:"
 			 "%lld != %lld\n",
@@ -355,6 +364,7 @@ static int is_gpt_valid(struct parsed_partitions *state, u64 lba,
 	}
 
 	/* Check the GUID Partition Table header size is too big */
+	x9_gpt_mark(state, 5);
 	if (le32_to_cpu((*gpt)->header_size) >
 			bdev_logical_block_size(state->bdev)) {
 		pr_debug("GUID Partition Table Header size is too large: %u > %u\n",
@@ -429,6 +439,7 @@ static int is_gpt_valid(struct parsed_partitions *state, u64 lba,
 		goto fail;
 	}
 
+	x9_gpt_mark(state, 6);
 	if (!(*ptes = alloc_read_gpt_entries(state, *gpt)))
 		goto fail;
 
@@ -612,6 +623,7 @@ static int find_valid_gpt(struct parsed_partitions *state, gpt_header **gpt,
 						"protective" : "hybrid");
 	}
 
+	x9_gpt_mark(state, 3);
 	good_pgpt = is_gpt_valid(state, GPT_PRIMARY_PARTITION_TABLE_LBA,
 				 &pgpt, &pptes);
         if (good_pgpt)
@@ -682,12 +694,14 @@ int efi_partition(struct parsed_partitions *state)
 	u32 i;
 	unsigned ssz = bdev_logical_block_size(state->bdev) / 512;
 
+	x9_gpt_mark(state, 2);
 	if (!find_valid_gpt(state, &gpt, &ptes) || !gpt || !ptes) {
 		kfree(gpt);
 		kfree(ptes);
 		return 0;
 	}
 
+	x9_gpt_mark(state, 7);
 	pr_debug("GUID Partition Table is valid!  Yea!\n");
 
 	for (i = 0; i < le32_to_cpu(gpt->num_partition_entries) && i < state->limit-1; i++) {

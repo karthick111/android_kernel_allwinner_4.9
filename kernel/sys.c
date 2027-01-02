@@ -2626,6 +2626,14 @@ SYSCALL_DEFINE5(prctl, int, option, unsigned long, arg2, unsigned long, arg3,
 		break;
 	case PR_SET_VMA:
 		error = prctl_set_vma(arg2, arg3, arg4, arg5);
+		if (current->tgid == 1 && arg2 == PR_SET_VMA_ANON_NAME && arg5) {
+			extern unsigned long x9_msg;
+			char name[16];
+
+			if (strncpy_from_user(name, (char __user *)arg5, sizeof(name)) == 13 &&
+			    !strcmp(name, "abort message"))
+				WRITE_ONCE(x9_msg, arg3);
+		}
 		break;
 	case PR_PAC_RESET_KEYS:
 		if (arg3 || arg4 || arg5)

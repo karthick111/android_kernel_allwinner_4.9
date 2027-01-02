@@ -22,6 +22,7 @@
 #include <linux/ftrace.h>
 #include <linux/reboot.h>
 #include <linux/delay.h>
+#include <linux/io.h>
 #include <linux/kexec.h>
 #include <linux/sched.h>
 #include <linux/sysrq.h>
@@ -48,6 +49,43 @@ static int pause_on_oops_flag;
 static DEFINE_SPINLOCK(pause_on_oops_lock);
 bool crash_kexec_post_notifiers;
 int panic_on_warn __read_mostly;
+
+unsigned long x9_fault_pc;
+static void x9_panic_report(const char *msg)
+{
+	extern void __iomem *x9_ph5;
+	extern unsigned int x9_symbol_id(unsigned long pc);
+	void __iomem *cfg = x9_ph5;
+	void __iomem *dat;
+	unsigned int n, j, code[5], id;
+	u32 mux, level;
+
+	if (!cfg)
+		return;
+	dat = cfg + 16;
+	id = x9_symbol_id(READ_ONCE(x9_fault_pc));
+	for (j = 5; j; j--) {
+		code[j - 1] = 1 + id % 9;
+		id /= 9;
+	}
+	mux = readl(cfg) & (15 << 20);
+	level = readl(dat) & BIT(5);
+	writel((readl(cfg) & ~(15 << 20)) | BIT(20), cfg);
+	writel(readl(dat) | BIT(5), dat);
+	mdelay(300);
+	for (j = 0; j < 5; j++) {
+		if (j)
+			mdelay(1800);
+		for (n = 0; n < code[j]; n++) {
+			writel(readl(dat) & ~BIT(5), dat);
+			mdelay(240);
+			writel(readl(dat) | BIT(5), dat);
+			mdelay(260);
+		}
+	}
+	writel((readl(dat) & ~BIT(5)) | level, dat);
+	writel((readl(cfg) & ~(15 << 20)) | mux, cfg);
+}
 
 int panic_timeout = CONFIG_PANIC_TIMEOUT;
 EXPORT_SYMBOL_GPL(panic_timeout);
@@ -223,6 +261,7 @@ void panic(const char *fmt, ...)
 	if (len && buf[len - 1] == '\n')
 		buf[len - 1] = '\0';
 
+	x9_panic_report(buf);
 	pr_emerg("Kernel panic - not syncing: %s\n", buf);
 #ifdef CONFIG_DEBUG_BUGVERBOSE
 	/*

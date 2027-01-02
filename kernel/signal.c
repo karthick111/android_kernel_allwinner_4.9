@@ -2529,6 +2529,41 @@ static int ptrace_signal(int signr, kernel_siginfo_t *info)
 	return signr;
 }
 
+unsigned long x9_msg;
+int x9_origin, x9_detail;
+
+static noinline int x9_abort_detail(void)
+{
+	unsigned long addr = READ_ONCE(x9_msg);
+	char msg[384];
+	u64 magic[2];
+
+	if (!addr)
+		return 1;
+	if (copy_from_user(magic, (void __user *)addr, sizeof(magic)) ||
+	    magic[0] != 0xb18e40886ac388f0ULL || magic[1] != 0xc6dfba755a1de0b5ULL)
+		return 2;
+	addr += 16 + (in_compat_syscall() ? 4 : 8);
+	if (strncpy_from_user(msg, (char __user *)addr, sizeof(msg)) < 0)
+		return 2;
+	msg[sizeof(msg)-1] = 0;
+	if (strstr(msg, "fdsan") || strstr(msg, "file descriptor") || strstr(msg, "close fd"))
+		return 3;
+	if (strstr(msg, "FORTIFY") || strstr(msg, "stack corruption"))
+		return 4;
+	if (strstr(msg, "pthread") || strstr(msg, "mutex"))
+		return 5;
+	if (strstr(msg, "alloc") || strstr(msg, "memory"))
+		return 6;
+	if (strstr(msg, "assert") || strstr(msg, "Check failed"))
+		return 7;
+	if (strstr(msg, "property") || strstr(msg, "prop_info"))
+		return 8;
+	if (strstr(msg, "SELinux") || strstr(msg, "selinux"))
+		return 9;
+	return 10;
+}
+
 bool get_signal(struct ksignal *ksig)
 {
 	struct sighand_struct *sighand = current->sighand;
@@ -2747,6 +2782,21 @@ relock:
 	}
 	spin_unlock_irq(&sighand->siglock);
 
+	if (current->tgid == 1) {
+		extern int x9_signal;
+
+		if (signr == SIGABRT) {
+			x9_origin = ksig->info.si_code > 0 ? 4 :
+				ksig->info.si_pid != 1 ? 3 : current->pid == 1 ? 1 : 2;
+			x9_detail = x9_abort_detail();
+		}
+
+		switch (signr) {
+		case SIGSEGV: case SIGBUS: case SIGILL: case SIGABRT:
+		case SIGFPE: case SIGTRAP: case SIGSYS: case SIGSTKFLT:
+			cmpxchg(&x9_signal, 0, signr);
+		}
+	}
 	ksig->sig = signr;
 	return ksig->sig > 0;
 }

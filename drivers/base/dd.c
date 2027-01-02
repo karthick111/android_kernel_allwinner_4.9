@@ -511,6 +511,7 @@ static ssize_t state_synced_show(struct device *dev,
 }
 static DEVICE_ATTR_RO(state_synced);
 
+int x9_bind;
 static int really_probe(struct device *dev, struct device_driver *drv)
 {
 	int ret = -EPROBE_DEFER;
@@ -532,6 +533,8 @@ static int really_probe(struct device *dev, struct device_driver *drv)
 		return ret;
 	}
 
+	if (!strcmp(drv->name, "sunxi-mmc"))
+		WRITE_ONCE(x9_bind, 1);
 	ret = device_links_check_suppliers(dev);
 	if (ret == -EPROBE_DEFER)
 		driver_deferred_probe_add_trigger(dev, local_trigger_count);
@@ -552,11 +555,15 @@ re_probe:
 
 	/* If using pinctrl, bind pins now before probing */
 	ret = pinctrl_bind_pins(dev);
+	if (!strcmp(drv->name, "sunxi-mmc"))
+		WRITE_ONCE(x9_bind, ret == -EPROBE_DEFER ? 5 : ret ? 6 : 7);
 	if (ret)
 		goto pinctrl_bind_failed;
 
 	if (dev->bus->dma_configure) {
 		ret = dev->bus->dma_configure(dev);
+		if (!strcmp(drv->name, "sunxi-mmc"))
+			WRITE_ONCE(x9_bind, ret ? 8 : 7);
 		if (ret)
 			goto probe_failed;
 	}
